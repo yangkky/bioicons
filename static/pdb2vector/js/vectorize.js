@@ -3,9 +3,9 @@ import { traceRegion, ringsToPath } from './trace.js';
 import { mix, darken, lighten, shadeDepth } from './colors.js';
 
 export const STYLE_DEFAULTS = {
-  outlineWidth: 2,
-  outlineColor: '#1d1d1f',
-  backOutline: true, // thicker outline around the whole silhouette
+  outlineWidth: 0.5,
+  outlineColor: '#3B4252',
+  backOutline: false, // thicker outline around the whole silhouette
   smooth: 1, // 0 = polygons, 1 = smooth curves
   sigma: 1.0, // pre-trace blur (px)
   tol: 0.6, // simplification tolerance (px)

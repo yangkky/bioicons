@@ -305,6 +305,20 @@
               </label>
             </div>
             <label class="field inline"><input type="checkbox" id="ligands" /> Show ligands</label>
+            <div class="sub ligand-options" id="ligand-options" hidden>
+              <label class="field">Ligand representation
+                <select id="ligand-style">
+                  <option value="sphere">Spheres</option>
+                  <option value="stick" selected>Sticks</option>
+                  <option value="ball-stick">Ball and stick</option>
+                </select>
+              </label>
+              <label class="field" id="ligand-radius-wrap">Stick thickness <output id="ligand-radius-out">0.5 Å</output>
+                <input type="range" id="ligand-radius" min="0.08" max="0.5" step="0.02" value="0.25" />
+              </label>
+              <div class="ligand-heading">Individual ligands</div>
+              <div id="ligand-list" class="chains ligand-list"></div>
+            </div>
           </section>
 
           <section class="card">
@@ -331,6 +345,7 @@
                   <option value="bright">bright</option>
                   <option value="colorblind">colorblind</option>
                 </optgroup>
+                <option value="nord">Nord</option>
               </select>
             </label>
             <label class="field" id="gradient-wrap" hidden>Gradient
@@ -343,7 +358,13 @@
             </label>
             <div class="ramp" id="ramp" hidden></div>
             <div id="ss-legend" class="legend" hidden></div>
-            <label class="field inline" id="single-wrap" hidden>Color <input type="color" id="single-color" value="#636EFA" /></label>
+            <label class="field inline" id="single-wrap" hidden>Color
+              <span class="hex-color-control">
+                <input type="color" id="single-color-picker" value="#636EFA" aria-label="Choose single color" />
+                <input type="text" id="single-color" class="hex-color-text" value="#636EFA" maxlength="7" aria-label="Single color hex code" />
+                <select id="single-color-nord" class="nord-color-select" aria-label="Choose a Nord single color"></select>
+              </span>
+            </label>
             <div id="chains" class="chains"></div>
             <div class="row tight" id="chain-actions" hidden>
               <button class="btn small" id="chains-all">Show all</button>
@@ -370,12 +391,16 @@
               <input type="range" id="shade-range" min="0.1" max="0.6" step="0.02" value="0.3" />
             </label>
             <div class="row">
-              <label class="field grow">Outline width <output id="outline-out">2 px</output>
-                <input type="range" id="outline-width" min="0" max="8" step="0.5" value="2" />
+              <label class="field grow">Outline width <output id="outline-out">0.5 px</output>
+                <input type="range" id="outline-width" min="0" max="8" step="0.5" value="0.5" />
               </label>
-              <input type="color" id="outline-color" value="#1d1d1f" title="Outline color" />
+              <span class="hex-color-control">
+                <input type="color" id="outline-color-picker" value="#3b4252" aria-label="Choose outline color" />
+                <input type="text" id="outline-color" class="hex-color-text" value="#3B4252" maxlength="7" aria-label="Outline color hex code" />
+                <select id="outline-color-nord" class="nord-color-select" aria-label="Choose a Nord outline color"></select>
+              </span>
             </div>
-            <label class="field inline"><input type="checkbox" id="back-outline" checked /> Bold outer silhouette</label>
+            <label class="field inline"><input type="checkbox" id="back-outline" /> Bold outer silhouette</label>
             <label class="field">Depth fog <output id="fog-out">0%</output>
               <input type="range" id="fog" min="0" max="0.9" step="0.05" value="0" />
             </label>

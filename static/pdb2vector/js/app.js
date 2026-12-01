@@ -1,7 +1,8 @@
 import { parseStructure } from './parser.js';
 import { buildModel, assignSecondaryStructure } from './structure.js';
+import { ligandKey } from './structure.js';
 import { buildScene, defaultChainColors, defaultEntityColors } from './scene.js';
-import { PALETTES, SEQUENTIAL, SS_COLORS, MOLTYPE_COLORS, MOLTYPE_NAMES, gradientColor } from './colors.js';
+import { LIGAND_COLOR, NORD_COLORS, NORD_GROUPS, PALETTES, SEQUENTIAL, SS_COLORS, MOLTYPE_COLORS, MOLTYPE_NAMES, gradientColor, normalizeHexColor } from './colors.js';
 import { rasterize } from './render.js';
 import { vectorize } from './vectorize.js';
 import { drawPreview } from './preview.js';
@@ -19,6 +20,8 @@ const state = {
   hidden: new Set(),
   palette: 'plotly',
   entityColors: {},
+  ligandColors: {},
+  hiddenLigands: new Set(),
   molTypeColors: { ...MOLTYPE_COLORS },
   colorsTouched: false, // user picked a palette or chain colour themselves
   scene: null,
@@ -39,6 +42,10 @@ function sceneOptions() {
     molTypeColors: state.molTypeColors,
     hiddenChains: [...state.hidden],
     ligands: $('ligands').checked,
+    ligandStyle: $('ligand-style').value,
+    ligandRadius: +$('ligand-radius').value,
+    ligandColors: state.ligandColors,
+    hiddenLigands: [...state.hiddenLigands],
     probe: +$('probe').value,
     residueOutlines: $('residue-outlines').checked,
     helixWidth: +$('helix-width').value,
@@ -255,9 +262,15 @@ async function loadText(text, filename, name, source) {
   if ($('ss-mode').value === 'compute') assignSecondaryStructure(model, parsed.ss, 'compute');
   state.chainColors = defaultChainColors(model, state.palette);
   state.entityColors = defaultEntityColors(model, state.palette);
+  state.ligandColors = {};
+  for (const residue of model.residues.filter((r) => r.isLigand)) {
+    state.ligandColors[ligandKey(residue)] = LIGAND_COLOR;
+  }
   state.hidden = new Set();
+  state.hiddenLigands = new Set();
   state.result = null;
   renderChainList();
+  renderLigandList();
   rebuildScene({ resetView: true });
   const poly = model.residues.filter((r) => r.isPolymer).length;
   const chains = model.chains.filter((c) => c.polymer).length;
@@ -333,7 +346,7 @@ function colorGroups() {
       .filter((g) => g.chains.length)
       .map((g) => ({ key: g.t, label: MOLTYPE_NAMES[g.t], sub: `${g.chains.length} chain${g.chains.length > 1 ? 's' : ''}`, wide: true, title: `chains ${g.chains.join(', ')}`, chains: g.chains, colors: state.molTypeColors }));
   }
-  return m.chains.filter((c) => c.polymer || $('ligands').checked).map((c) => ({
+  return m.chains.filter((c) => c.polymer).map((c) => ({
     key: c.id, label: c.id, title: `Chain ${c.id} · ${c.length} residues`, chains: [c.id], colors: by === 'chain' ? state.chainColors : null,
   }));
 }
@@ -368,11 +381,11 @@ function renderChainList() {
     }
     chip.append(cb, name);
     if (g.colors) {
-      const col = document.createElement('input');
-      col.type = 'color';
-      col.value = g.colors[g.key];
-      col.addEventListener('input', () => { g.colors[g.key] = col.value; state.colorsTouched = true; rebuildSoon(); });
-      chip.append(col);
+      chip.append(createHexColorControl(g.colors[g.key], (value) => {
+        g.colors[g.key] = value;
+        state.colorsTouched = true;
+        rebuildSoon();
+      }, `${g.label} color`));
     }
     host.append(chip);
   }
@@ -381,6 +394,166 @@ function renderChainList() {
   $('chains-shuffle').hidden = !paletteModes;
   $('palette-wrap').hidden = !paletteModes;
   $('gradient-wrap').hidden = colorBy !== 'rainbow';
+}
+
+function renderLigandList() {
+  const host = $('ligand-list');
+  host.innerHTML = '';
+  const options = $('ligand-options');
+  const show = $('ligands').checked && state.model;
+  options.hidden = !show;
+  if (!show) return;
+
+  const ligands = state.model.residues.filter((r) => r.isLigand);
+  if (!ligands.length) {
+    host.innerHTML = '<span class="ligand-empty">No non-water ligands found</span>';
+    return;
+  }
+  for (const residue of ligands) {
+    const key = ligandKey(residue);
+    const chip = document.createElement('label');
+    const off = state.hiddenLigands.has(key);
+    chip.className = 'chip wide' + (off ? ' off' : '');
+    chip.title = `${residue.resn}, chain ${residue.chain}, residue ${residue.resi}`;
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !off;
+    cb.addEventListener('change', () => {
+      if (cb.checked) state.hiddenLigands.delete(key);
+      else state.hiddenLigands.add(key);
+      chip.classList.toggle('off', !cb.checked);
+      rebuildSoon();
+    });
+    const name = document.createElement('span');
+    name.className = 'cname';
+    name.textContent = residue.resn;
+    const sub = document.createElement('span');
+    sub.className = 'csub';
+    sub.textContent = `${residue.chain}:${residue.resi}`;
+    name.append(sub);
+    const color = createHexColorControl(state.ligandColors[key] || LIGAND_COLOR, (value) => {
+      state.ligandColors[key] = value;
+      rebuildSoon();
+    }, `${residue.resn} ${residue.chain}:${residue.resi} color`);
+    chip.append(cb, name, color);
+    host.append(chip);
+  }
+}
+
+function createHexColorControl(initialValue, onChange, label) {
+  const wrapper = document.createElement('span');
+  wrapper.className = 'hex-color-control';
+  const picker = document.createElement('input');
+  picker.type = 'color';
+  picker.value = normalizeHexColor(initialValue, '#8C8C8C');
+  picker.setAttribute('aria-label', `Choose ${label}`);
+  const text = document.createElement('input');
+  text.type = 'text';
+  text.className = 'hex-color-text';
+  text.maxLength = 7;
+  text.value = picker.value.toUpperCase();
+  text.setAttribute('aria-label', `${label} hex code`);
+  const nord = document.createElement('select');
+  nord.className = 'nord-color-select';
+  nord.setAttribute('aria-label', `Choose a Nord ${label}`);
+  populateNordSelect(nord);
+  syncNordSelection(nord, picker.value);
+
+  picker.addEventListener('input', () => {
+    text.value = picker.value.toUpperCase();
+    syncNordSelection(nord, text.value);
+    onChange(text.value);
+  });
+  const applyText = () => {
+    const normalized = normalizeHexColor(text.value);
+    if (!normalized) {
+      text.value = picker.value.toUpperCase();
+      return;
+    }
+    text.value = normalized;
+    picker.value = normalized;
+    syncNordSelection(nord, normalized);
+    onChange(normalized);
+  };
+  text.addEventListener('change', applyText);
+  text.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') text.blur();
+    if (event.key === 'Escape') {
+      text.value = picker.value.toUpperCase();
+      text.blur();
+    }
+  });
+  nord.addEventListener('change', () => {
+    if (!nord.value) return;
+    picker.value = nord.value;
+    text.value = nord.value;
+    onChange(nord.value);
+  });
+  wrapper.append(picker, text, nord);
+  return wrapper;
+}
+
+function populateNordSelect(select, includePlaceholder = true) {
+  if (includePlaceholder) {
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Nord color…';
+    select.append(placeholder);
+  }
+  for (const group of NORD_GROUPS) {
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = group.name;
+    for (const color of group.colors) {
+      const option = document.createElement('option');
+      option.value = color.hex;
+      option.textContent = `${color.name} · ${color.hex}`;
+      optgroup.append(option);
+    }
+    select.append(optgroup);
+  }
+}
+
+function syncNordSelection(select, value) {
+  const normalized = normalizeHexColor(value);
+  select.value = NORD_COLORS.some((color) => color.hex === normalized) ? normalized : '';
+}
+
+function bindHexColorControl(textId, pickerId, nordId, onChange) {
+  const text = $(textId);
+  const picker = $(pickerId);
+  const nord = $(nordId);
+  populateNordSelect(nord);
+  syncNordSelection(nord, text.value);
+  picker.addEventListener('input', () => {
+    text.value = picker.value.toUpperCase();
+    syncNordSelection(nord, text.value);
+    onChange();
+  });
+  const applyText = () => {
+    const normalized = normalizeHexColor(text.value);
+    if (!normalized) {
+      text.value = picker.value.toUpperCase();
+      return;
+    }
+    text.value = normalized;
+    picker.value = normalized;
+    syncNordSelection(nord, normalized);
+    onChange();
+  };
+  text.addEventListener('change', applyText);
+  text.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') text.blur();
+    if (event.key === 'Escape') {
+      text.value = picker.value.toUpperCase();
+      text.blur();
+    }
+  });
+  nord.addEventListener('change', () => {
+    if (!nord.value) return;
+    text.value = nord.value;
+    picker.value = nord.value;
+    onChange();
+  });
 }
 
 function updateLegend() {
@@ -586,8 +759,18 @@ function setupControls() {
     updateURL();
   });
   $('color-by').addEventListener('change', () => { renderChainList(); updateLegend(); rebuildScene(); });
-  $('single-color').addEventListener('input', rebuildSoon);
-  $('ligands').addEventListener('change', () => { renderChainList(); rebuildScene(); });
+  bindHexColorControl('single-color', 'single-color-picker', 'single-color-nord', rebuildSoon);
+  bindHexColorControl('outline-color', 'outline-color-picker', 'outline-color-nord', vectorSoon);
+  populateNordSelect($('background'), false);
+  $('ligands').addEventListener('change', () => {
+    renderChainList();
+    renderLigandList();
+    rebuildScene();
+  });
+  $('ligand-style').addEventListener('change', () => {
+    $('ligand-radius-wrap').hidden = $('ligand-style').value === 'sphere';
+    rebuildScene();
+  });
   $('residue-outlines').addEventListener('change', () => rebuildScene());
   $('shading').addEventListener('change', () => {
     syncVisibility();
@@ -631,6 +814,7 @@ function setupControls() {
     ['helix-width', 'helix-out', (v) => `${(2 * v).toFixed(1)} Å`, 'scene'],
     ['strand-width', 'strand-out', (v) => `${(2 * v).toFixed(1)} Å`, 'scene'],
     ['tube-radius', 'tube-out', (v) => `${(2 * v).toFixed(1)} Å`, 'scene'],
+    ['ligand-radius', 'ligand-radius-out', (v) => `${(2 * v).toFixed(2)} Å`, 'scene'],
     ['outline-width', 'outline-out', (v) => `${v} px`, 'style'],
     ['fog', 'fog-out', (v) => `${Math.round(v * 100)}%`, 'style'],
     ['resolution', 'res-out', (v) => `${v} px`, 'style'],
@@ -643,8 +827,8 @@ function setupControls() {
     sync();
     el.addEventListener('input', () => { sync(); if (kind === 'scene') rebuildSoon(); else vectorSoon(); });
   }
-  for (const id of ['outline-color', 'two-tone', 'back-outline', 'background', 'band-lines']) {
-    $(id).addEventListener(id === 'outline-color' ? 'input' : 'change', vectorSoon);
+  for (const id of ['two-tone', 'back-outline', 'background', 'band-lines']) {
+    $(id).addEventListener('change', vectorSoon);
   }
 }
 
@@ -669,6 +853,7 @@ function syncVisibility() {
   if (mode !== 'surface' && $('shading').value === 'bands') $('shading').value = 'depth';
   const sh = $('shading').value;
   document.querySelectorAll('[data-show-shading]').forEach((el) => { el.hidden = !el.dataset.showShading.split(' ').includes(sh); });
+  $('ligand-radius-wrap').hidden = $('ligand-style').value === 'sphere';
 }
 
 function initFromURL() {

@@ -21,7 +21,48 @@ export const SEABORN = {
   colorblind: ['#0173B2', '#DE8F05', '#029E73', '#D55E00', '#CC78BC', '#CA9161', '#FBAFE4', '#949494', '#ECE133', '#56B4E9'],
 };
 
-export const PALETTES = { plotly: CHAIN_PALETTE, goodsell: GOODSELL_PALETTE, ...SEABORN };
+export const NORD_GROUPS = [
+  {
+    name: 'Polar Night',
+    colors: [
+      { name: 'nord0', hex: '#2E3440' },
+      { name: 'nord1', hex: '#3B4252' },
+      { name: 'nord2', hex: '#434C5E' },
+      { name: 'nord3', hex: '#4C566A' },
+    ],
+  },
+  {
+    name: 'Snow Storm',
+    colors: [
+      { name: 'nord4', hex: '#D8DEE9' },
+      { name: 'nord5', hex: '#E5E9F0' },
+      { name: 'nord6', hex: '#ECEFF4' },
+    ],
+  },
+  {
+    name: 'Frost',
+    colors: [
+      { name: 'nord7', hex: '#8FBCBB' },
+      { name: 'nord8', hex: '#88C0D0' },
+      { name: 'nord9', hex: '#81A1C1' },
+      { name: 'nord10', hex: '#5E81AC' },
+    ],
+  },
+  {
+    name: 'Aurora',
+    colors: [
+      { name: 'nord11', hex: '#BF616A' },
+      { name: 'nord12', hex: '#D08770' },
+      { name: 'nord13', hex: '#EBCB8B' },
+      { name: 'nord14', hex: '#A3BE8C' },
+      { name: 'nord15', hex: '#B48EAD' },
+    ],
+  },
+];
+export const NORD_COLORS = NORD_GROUPS.flatMap((group) => group.colors);
+export const NORD_PALETTE = NORD_COLORS.map((color) => color.hex);
+
+export const PALETTES = { plotly: CHAIN_PALETTE, goodsell: GOODSELL_PALETTE, ...SEABORN, nord: NORD_PALETTE };
 
 // Perceptually uniform sequential colormaps (matplotlib anchors at 0, 1/8, ... 1).
 // lo/hi trim the ends that would vanish against black outlines or a white page.
@@ -56,6 +97,15 @@ export const LIGAND_COLOR = '#8C8C8C';
 export const MOLTYPE_COLORS = { protein: '#636EFA', dna: '#FFA15A', rna: '#00CC96', ligand: LIGAND_COLOR };
 export const MOLTYPE_NAMES = { protein: 'Protein', dna: 'DNA', rna: 'RNA', ligand: 'Ligand' };
 export const NUCLEIC_COLOR = '#F6BD16';
+
+export function normalizeHexColor(value, fallback = null) {
+  let hex = String(value || '').trim();
+  if (!hex.startsWith('#')) hex = `#${hex}`;
+  if (/^#[0-9a-fA-F]{3}$/.test(hex)) {
+    hex = `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`;
+  }
+  return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toUpperCase() : fallback;
+}
 
 export function hexToRgb(hex) {
   let h = hex.replace('#', '');

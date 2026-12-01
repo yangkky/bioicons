@@ -6,6 +6,10 @@ const AMINO = new Set([
 ]);
 const NUCLEIC = new Set(['A', 'C', 'G', 'U', 'T', 'DA', 'DC', 'DG', 'DT', 'DU', 'I', 'DI', 'N']);
 
+export function ligandKey(residue) {
+  return `${residue.resn}_${residue.chain}${residue.resi}${residue.icode || ''}`;
+}
+
 export function buildModel(parsed) {
   const { atoms } = parsed;
   const residues = [];

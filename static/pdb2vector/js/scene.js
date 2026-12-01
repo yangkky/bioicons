@@ -1,8 +1,13 @@
 // Build renderable scenes (spheres + triangle mesh) with region labels from a model.
 import { MOLTYPE_COLORS, CHAIN_PALETTE, PALETTES, SEQUENTIAL, sequentialColors, SS_COLORS, LIGAND_COLOR, NUCLEIC_COLOR, gradientColor, plddtColor } from './colors.js';
-import { connected, residueMolType } from './structure.js';
+import { connected, ligandKey, residueMolType } from './structure.js';
 
 const VDW = { C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, Se: 1.9, Fe: 1.4, Zn: 1.39, Mg: 1.73, Ca: 1.97, Cl: 1.75, Na: 2.27, K: 2.75 };
+const COVALENT = {
+  B: 0.84, C: 0.76, N: 0.71, O: 0.66, F: 0.57, P: 1.07, S: 1.05,
+  Cl: 1.02, Br: 1.20, I: 1.39, Se: 1.20, Fe: 1.32, Zn: 1.22, Mg: 1.41,
+  Ca: 1.76, Mn: 1.39, Cu: 1.32, Co: 1.26, Ni: 1.24, Na: 1.66, K: 2.03,
+};
 
 export const DEFAULTS = {
   mode: 'surface', // 'surface' | 'cartoon'
@@ -11,6 +16,11 @@ export const DEFAULTS = {
   molTypeColors: MOLTYPE_COLORS,
   singleColor: '#636EFA',
   ligandColor: LIGAND_COLOR,
+  ligandColors: {},
+  hiddenLigands: [],
+  ligandStyle: 'stick', // 'sphere' | 'stick' | 'ball-stick'
+  ligandRadius: 0.25,
+  ligandBallScale: 0.28,
   chainColors: {},
   hiddenChains: [],
   ligands: false,
@@ -51,7 +61,7 @@ function residueColorFn(model, o) {
     poly.forEach((r, i) => chainPos.set(r.index, poly.length > 1 ? i / (poly.length - 1) : 0));
   }
   return (r) => {
-    if (r.isLigand) return o.colorBy === 'chain' ? o.ligandColor : o.ligandColor;
+    if (r.isLigand) return o.ligandColors[ligandKey(r)] || o.ligandColor;
     switch (o.colorBy) {
       case 'ss': return r.isNucleic ? NUCLEIC_COLOR : SS_COLORS[r.ss] || SS_COLORS.C;
       case 'rainbow': {
@@ -105,6 +115,7 @@ function finishScene(scene) {
 export function buildScene(model, options) {
   const o = { ...DEFAULTS, ...options };
   const hidden = new Set(o.hiddenChains);
+  const hiddenLigands = new Set(o.hiddenLigands);
   const colorOf = residueColorFn(model, o);
   const labels = new LabelTable();
   const scene = { mode: o.mode, labels: labels.list };
@@ -122,10 +133,11 @@ export function buildScene(model, options) {
   if (o.mode === 'surface') {
     for (const r of model.residues) {
       if (hidden.has(r.chain)) continue;
-      if (r.isLigand && !o.ligands) continue;
+      if (r.isLigand && (!o.ligands || hiddenLigands.has(ligandKey(r)))) continue;
       const color = colorOf(r);
       let key, info;
       if (r.isLigand) {
+        if (o.ligandStyle !== 'sphere') continue;
         key = `lig|${r.index}`;
         info = { chain: r.chain, color, shade: 'base', kind: 'ligand', name: `${r.resn}_${r.chain}${r.resi}` };
       } else if (o.residueOutlines) {
@@ -141,16 +153,123 @@ export function buildScene(model, options) {
     buildCartoon(model, o, colorOf, labels, scene, hidden);
     if (o.ligands) {
       for (const r of model.residues) {
-        if (!r.isLigand || hidden.has(r.chain)) continue;
+        if (!r.isLigand || hidden.has(r.chain) || hiddenLigands.has(ligandKey(r)) || o.ligandStyle !== 'sphere') continue;
         const id = labels.get(`lig|${r.index}`, { chain: r.chain, color: colorOf(r), shade: 'base', kind: 'ligand', name: `${r.resn}_${r.chain}${r.resi}` });
         addAtoms(r, id, 0.75, 0);
       }
     }
   }
+  if (o.ligands && o.ligandStyle !== 'sphere') {
+    addLigandSticks(model, o, colorOf, labels, scene, hidden, hiddenLigands, sphereXYZ, sphereR, sphereL);
+  }
   if (sphereR.length) {
     scene.spheres = { xyz: new Float32Array(sphereXYZ), r: new Float32Array(sphereR), label: new Int32Array(sphereL) };
   }
   return finishScene(scene);
+}
+
+function atomDistance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+function inferredLigandBonds(model, residue) {
+  const bonds = [];
+  for (let i = 0; i < residue.atoms.length; i++) {
+    const ai = model.atoms[residue.atoms[i]];
+    for (let j = i + 1; j < residue.atoms.length; j++) {
+      const aj = model.atoms[residue.atoms[j]];
+      const d = atomDistance(ai, aj);
+      const cutoff = (COVALENT[ai.elem] || 0.77) + (COVALENT[aj.elem] || 0.77) + 0.45;
+      if (d >= 0.4 && d <= cutoff) bonds.push([ai, aj]);
+    }
+  }
+  return bonds;
+}
+
+function appendCylinder(pos, tri, triLabel, a, b, radius, label, sides = 10) {
+  const axis = [b.x - a.x, b.y - a.y, b.z - a.z];
+  const len = Math.hypot(...axis);
+  if (len < 1e-6) return;
+  for (let i = 0; i < 3; i++) axis[i] /= len;
+  const ref = Math.abs(axis[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
+  let u = [
+    axis[1] * ref[2] - axis[2] * ref[1],
+    axis[2] * ref[0] - axis[0] * ref[2],
+    axis[0] * ref[1] - axis[1] * ref[0],
+  ];
+  const ul = Math.hypot(...u) || 1;
+  u = u.map((x) => x / ul);
+  const v = [
+    axis[1] * u[2] - axis[2] * u[1],
+    axis[2] * u[0] - axis[0] * u[2],
+    axis[0] * u[1] - axis[1] * u[0],
+  ];
+  const base = pos.length / 3;
+  for (const p of [a, b]) {
+    for (let k = 0; k < sides; k++) {
+      const theta = (2 * Math.PI * k) / sides;
+      const cs = Math.cos(theta) * radius;
+      const sn = Math.sin(theta) * radius;
+      pos.push(p.x + u[0] * cs + v[0] * sn, p.y + u[1] * cs + v[1] * sn, p.z + u[2] * cs + v[2] * sn);
+    }
+  }
+  for (let k = 0; k < sides; k++) {
+    const k1 = (k + 1) % sides;
+    tri.push(base + k, base + k1, base + sides + k1, base + k, base + sides + k1, base + sides + k);
+    triLabel.push(label, label);
+  }
+}
+
+function mergeMesh(scene, pos, tri, triLabel) {
+  if (!triLabel.length) return;
+  if (!scene.mesh) {
+    scene.mesh = {
+      pos: new Float32Array(pos),
+      tri: new Uint32Array(tri),
+      triLabel: new Int32Array(triLabel),
+    };
+    return;
+  }
+  const offset = scene.mesh.pos.length / 3;
+  const mergedPos = new Float32Array(scene.mesh.pos.length + pos.length);
+  mergedPos.set(scene.mesh.pos);
+  mergedPos.set(pos, scene.mesh.pos.length);
+  const mergedTri = new Uint32Array(scene.mesh.tri.length + tri.length);
+  mergedTri.set(scene.mesh.tri);
+  for (let i = 0; i < tri.length; i++) mergedTri[scene.mesh.tri.length + i] = tri[i] + offset;
+  const mergedLabels = new Int32Array(scene.mesh.triLabel.length + triLabel.length);
+  mergedLabels.set(scene.mesh.triLabel);
+  mergedLabels.set(triLabel, scene.mesh.triLabel.length);
+  scene.mesh = { pos: mergedPos, tri: mergedTri, triLabel: mergedLabels };
+}
+
+function addLigandSticks(model, o, colorOf, labels, scene, hiddenChains, hiddenLigands, sphereXYZ, sphereR, sphereL) {
+  const pos = [], tri = [], triLabel = [];
+  for (const residue of model.residues) {
+    if (!residue.isLigand || hiddenChains.has(residue.chain) || hiddenLigands.has(ligandKey(residue))) continue;
+    const color = colorOf(residue);
+    const label = labels.get(`lig|${residue.index}`, {
+      chain: residue.chain,
+      color,
+      shade: 'base',
+      kind: 'ligand',
+      name: ligandKey(residue),
+    });
+    const bonds = inferredLigandBonds(model, residue);
+    for (const [a, b] of bonds) appendCylinder(pos, tri, triLabel, a, b, o.ligandRadius, label);
+
+    // Atom spheres cap stick joints and keep isolated ions visible.
+    for (const atomIndex of residue.atoms) {
+      const atom = model.atoms[atomIndex];
+      const radius = o.ligandStyle === 'ball-stick'
+        ? Math.max(o.ligandRadius * 1.5, (VDW[atom.elem] || 1.7) * o.ligandBallScale)
+        : o.ligandRadius;
+      sphereXYZ.push(atom.x, atom.y, atom.z);
+      sphereR.push(radius);
+      sphereL.push(label);
+    }
+  }
+  mergeMesh(scene, pos, tri, triLabel);
 }
 
 // --- Cartoon -----------------------------------------------------------------
