@@ -199,6 +199,7 @@ input[type=color] { width: 34px; height: 30px; border: 1px solid var(--line); bo
   width: 126px;
   padding: 5px 7px;
   font-size: 12px;
+  font-weight: 600;
 }
 input[type=text].hex-color-text {
   width: 78px;

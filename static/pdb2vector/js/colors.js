@@ -107,6 +107,12 @@ export function normalizeHexColor(value, fallback = null) {
   return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toUpperCase() : fallback;
 }
 
+export function contrastingTextColor(hex) {
+  const [r, g, b] = hexToRgb(hex);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? '#2E3440' : '#ECEFF4';
+}
+
 export function hexToRgb(hex) {
   let h = hex.replace('#', '');
   if (h.length === 3) h = h.split('').map((c) => c + c).join('');

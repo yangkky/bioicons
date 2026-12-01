@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NORD_COLORS, NORD_GROUPS, NORD_PALETTE, PALETTES, normalizeHexColor } from '../js/colors.js';
+import { NORD_COLORS, NORD_GROUPS, NORD_PALETTE, PALETTES, contrastingTextColor, normalizeHexColor } from '../js/colors.js';
 import { rasterize } from '../js/render.js';
 import { buildScene } from '../js/scene.js';
 import { buildModel, ligandKey } from '../js/structure.js';
@@ -30,6 +30,8 @@ test('the complete official Nord palette is available', () => {
   assert.equal(NORD_COLORS[0].hex, '#2E3440');
   assert.equal(NORD_COLORS[15].hex, '#B48EAD');
   assert.deepEqual(PALETTES.nord, NORD_PALETTE);
+  assert.equal(contrastingTextColor('#2E3440'), '#ECEFF4');
+  assert.equal(contrastingTextColor('#ECEFF4'), '#2E3440');
 });
 
 test('outline defaults match the figure style', () => {

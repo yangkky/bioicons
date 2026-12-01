@@ -2,7 +2,7 @@ import { parseStructure } from './parser.js';
 import { buildModel, assignSecondaryStructure } from './structure.js';
 import { ligandKey } from './structure.js';
 import { buildScene, defaultChainColors, defaultEntityColors } from './scene.js';
-import { LIGAND_COLOR, NORD_COLORS, NORD_GROUPS, PALETTES, SEQUENTIAL, SS_COLORS, MOLTYPE_COLORS, MOLTYPE_NAMES, gradientColor, normalizeHexColor } from './colors.js';
+import { LIGAND_COLOR, NORD_COLORS, NORD_GROUPS, PALETTES, SEQUENTIAL, SS_COLORS, MOLTYPE_COLORS, MOLTYPE_NAMES, contrastingTextColor, gradientColor, normalizeHexColor } from './colors.js';
 import { rasterize } from './render.js';
 import { vectorize } from './vectorize.js';
 import { drawPreview } from './preview.js';
@@ -506,7 +506,9 @@ function populateNordSelect(select, includePlaceholder = true) {
     for (const color of group.colors) {
       const option = document.createElement('option');
       option.value = color.hex;
-      option.textContent = `${color.name} · ${color.hex}`;
+      option.textContent = color.name;
+      option.style.backgroundColor = color.hex;
+      option.style.color = contrastingTextColor(color.hex);
       optgroup.append(option);
     }
     select.append(optgroup);
