@@ -973,7 +973,10 @@ function loadIconCount() {
 setupControls();
 document.addEventListener('click', closeActiveNordDropdown);
 window.addEventListener('resize', closeActiveNordDropdown);
-window.addEventListener('scroll', closeActiveNordDropdown, true);
+window.addEventListener('scroll', (event) => {
+  if (activeNordDropdown?.menu.contains(event.target)) return;
+  closeActiveNordDropdown();
+}, true);
 setupViewer();
 setupExport();
 updateLegend();
