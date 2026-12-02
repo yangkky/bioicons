@@ -2,7 +2,7 @@ import { parseStructure } from './parser.js';
 import { buildModel, assignSecondaryStructure } from './structure.js';
 import { ligandKey } from './structure.js';
 import { buildScene, defaultChainColors, defaultEntityColors } from './scene.js';
-import { LIGAND_COLOR, NORD_COLORS, NORD_GROUPS, PALETTES, SEQUENTIAL, SS_COLORS, MOLTYPE_COLORS, MOLTYPE_NAMES, contrastingTextColor, gradientColor, normalizeHexColor } from './colors.js';
+import { LIGAND_COLOR, NORD_COLORS, NORD_GROUPS, PALETTES, SEQUENTIAL, SS_COLORS, MOLTYPE_COLORS, MOLTYPE_NAMES, gradientColor, normalizeHexColor } from './colors.js';
 import { rasterize } from './render.js';
 import { vectorize } from './vectorize.js';
 import { drawPreview } from './preview.js';
@@ -161,6 +161,7 @@ function updateMeta() {
 // --- Preview -------------------------------------------------------------------
 
 let previewQueued = false;
+let activeNordDropdown = null;
 function schedulePreview() {
   if (previewQueued) return;
   previewQueued = true;
@@ -352,6 +353,7 @@ function colorGroups() {
 }
 
 function renderChainList() {
+  closeActiveNordDropdown();
   const host = $('chains');
   host.innerHTML = '';
   if (!state.model) return;
@@ -397,6 +399,7 @@ function renderChainList() {
 }
 
 function renderLigandList() {
+  closeActiveNordDropdown();
   const host = $('ligand-list');
   host.innerHTML = '';
   const options = $('ligand-options');
@@ -453,15 +456,15 @@ function createHexColorControl(initialValue, onChange, label) {
   text.maxLength = 7;
   text.value = picker.value.toUpperCase();
   text.setAttribute('aria-label', `${label} hex code`);
-  const nord = document.createElement('select');
-  nord.className = 'nord-color-select';
-  nord.setAttribute('aria-label', `Choose a Nord ${label}`);
-  populateNordSelect(nord);
-  syncNordSelection(nord, picker.value);
+  const nord = createNordColorDropdown(picker.value, (value) => {
+    picker.value = value;
+    text.value = value;
+    onChange(value);
+  }, label);
 
   picker.addEventListener('input', () => {
     text.value = picker.value.toUpperCase();
-    syncNordSelection(nord, text.value);
+    nord.setValue(text.value);
     onChange(text.value);
   });
   const applyText = () => {
@@ -472,7 +475,7 @@ function createHexColorControl(initialValue, onChange, label) {
     }
     text.value = normalized;
     picker.value = normalized;
-    syncNordSelection(nord, normalized);
+    nord.setValue(normalized);
     onChange(normalized);
   };
   text.addEventListener('change', applyText);
@@ -483,52 +486,115 @@ function createHexColorControl(initialValue, onChange, label) {
       text.blur();
     }
   });
-  nord.addEventListener('change', () => {
-    if (!nord.value) return;
-    picker.value = nord.value;
-    text.value = nord.value;
-    onChange(nord.value);
-  });
-  wrapper.append(picker, text, nord);
+  wrapper.append(picker, text, nord.root);
   return wrapper;
 }
 
-function populateNordSelect(select, includePlaceholder = true) {
-  if (includePlaceholder) {
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = 'Nord color…';
-    select.append(placeholder);
-  }
+function closeActiveNordDropdown() {
+  activeNordDropdown?.close();
+}
+
+function createNordColorDropdown(initialValue, onChange, label) {
+  const root = document.createElement('span');
+  root.className = 'nord-color-dropdown';
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'nord-color-trigger';
+  trigger.setAttribute('aria-label', `Choose a Nord ${label}`);
+  trigger.setAttribute('aria-expanded', 'false');
+  const triggerSwatch = document.createElement('span');
+  triggerSwatch.className = 'nord-color-swatch';
+  const triggerLabel = document.createElement('span');
+  triggerLabel.className = 'nord-color-trigger-label';
+  trigger.append(triggerSwatch, triggerLabel);
+
+  const menu = document.createElement('div');
+  menu.className = 'nord-color-menu';
+  menu.hidden = true;
   for (const group of NORD_GROUPS) {
-    const optgroup = document.createElement('optgroup');
-    optgroup.label = group.name;
+    const section = document.createElement('div');
+    section.className = 'nord-color-group';
+    const heading = document.createElement('div');
+    heading.className = 'nord-color-group-label';
+    heading.textContent = group.name;
+    section.append(heading);
     for (const color of group.colors) {
-      const option = document.createElement('option');
-      option.value = color.hex;
-      option.textContent = color.name;
-      option.style.backgroundColor = color.hex;
-      option.style.color = contrastingTextColor(color.hex);
-      optgroup.append(option);
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'nord-color-option';
+      option.dataset.value = color.hex;
+      const swatch = document.createElement('span');
+      swatch.className = 'nord-color-swatch';
+      swatch.style.background = color.hex;
+      const name = document.createElement('span');
+      name.textContent = color.name;
+      option.append(swatch, name);
+      option.addEventListener('click', () => {
+        setValue(color.hex);
+        close();
+        onChange(color.hex);
+      });
+      section.append(option);
     }
-    select.append(optgroup);
+    menu.append(section);
   }
+
+  function setValue(value) {
+    const normalized = normalizeHexColor(value);
+    const match = NORD_COLORS.find((color) => color.hex === normalized);
+    triggerLabel.textContent = match?.name || 'Nord color';
+    triggerSwatch.style.background = match?.hex || normalized || '';
+    menu.querySelectorAll('.nord-color-option').forEach((option) => {
+      option.classList.toggle('selected', option.dataset.value === match?.hex);
+    });
+  }
+
+  function close() {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    root.append(menu);
+    if (activeNordDropdown?.root === root) activeNordDropdown = null;
+  }
+
+  function open() {
+    closeActiveNordDropdown();
+    document.body.append(menu);
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    const rect = trigger.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8));
+    let top = rect.bottom + 4;
+    if (top + menu.offsetHeight > window.innerHeight - 8) top = Math.max(8, rect.top - menu.offsetHeight - 4);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    activeNordDropdown = { root, trigger, menu, close };
+  }
+
+  trigger.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (menu.hidden) open();
+    else close();
+  });
+  menu.addEventListener('click', (event) => event.stopPropagation());
+  root.append(trigger, menu);
+  setValue(initialValue);
+  return { root, setValue, close };
 }
 
-function syncNordSelection(select, value) {
-  const normalized = normalizeHexColor(value);
-  select.value = NORD_COLORS.some((color) => color.hex === normalized) ? normalized : '';
-}
-
-function bindHexColorControl(textId, pickerId, nordId, onChange) {
+function bindHexColorControl(textId, pickerId, nordHostId, onChange) {
   const text = $(textId);
   const picker = $(pickerId);
-  const nord = $(nordId);
-  populateNordSelect(nord);
-  syncNordSelection(nord, text.value);
+  const host = $(nordHostId);
+  const nord = createNordColorDropdown(text.value, (value) => {
+    text.value = value;
+    picker.value = value;
+    onChange();
+  }, text.getAttribute('aria-label') || 'color');
+  host.replaceChildren(nord.root);
   picker.addEventListener('input', () => {
     text.value = picker.value.toUpperCase();
-    syncNordSelection(nord, text.value);
+    nord.setValue(text.value);
     onChange();
   });
   const applyText = () => {
@@ -539,7 +605,7 @@ function bindHexColorControl(textId, pickerId, nordId, onChange) {
     }
     text.value = normalized;
     picker.value = normalized;
-    syncNordSelection(nord, normalized);
+    nord.setValue(normalized);
     onChange();
   };
   text.addEventListener('change', applyText);
@@ -549,12 +615,6 @@ function bindHexColorControl(textId, pickerId, nordId, onChange) {
       text.value = picker.value.toUpperCase();
       text.blur();
     }
-  });
-  nord.addEventListener('change', () => {
-    if (!nord.value) return;
-    text.value = nord.value;
-    picker.value = nord.value;
-    onChange();
   });
 }
 
@@ -763,7 +823,20 @@ function setupControls() {
   $('color-by').addEventListener('change', () => { renderChainList(); updateLegend(); rebuildScene(); });
   bindHexColorControl('single-color', 'single-color-picker', 'single-color-nord', rebuildSoon);
   bindHexColorControl('outline-color', 'outline-color-picker', 'outline-color-nord', vectorSoon);
-  populateNordSelect($('background'), false);
+  const backgroundNord = createNordColorDropdown('', (value) => {
+    let option = $('background').querySelector('[data-nord-background]');
+    if (!option) {
+      option = document.createElement('option');
+      option.dataset.nordBackground = 'true';
+      $('background').append(option);
+    }
+    option.value = value;
+    option.textContent = NORD_COLORS.find((color) => color.hex === value)?.name || 'Nord';
+    $('background').value = value;
+    vectorSoon();
+  }, 'background color');
+  $('background-nord').replaceChildren(backgroundNord.root);
+  $('background').addEventListener('change', () => backgroundNord.setValue($('background').value));
   $('ligands').addEventListener('change', () => {
     renderChainList();
     renderLigandList();
@@ -898,6 +971,9 @@ function loadIconCount() {
 }
 
 setupControls();
+document.addEventListener('click', closeActiveNordDropdown);
+window.addEventListener('resize', closeActiveNordDropdown);
+window.addEventListener('scroll', closeActiveNordDropdown, true);
 setupViewer();
 setupExport();
 updateLegend();

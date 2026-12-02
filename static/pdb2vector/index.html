@@ -362,7 +362,7 @@
               <span class="hex-color-control">
                 <input type="color" id="single-color-picker" value="#636EFA" aria-label="Choose single color" />
                 <input type="text" id="single-color" class="hex-color-text" value="#636EFA" maxlength="7" aria-label="Single color hex code" />
-                <select id="single-color-nord" class="nord-color-select" aria-label="Choose a Nord single color"></select>
+                <span id="single-color-nord"></span>
               </span>
             </label>
             <div id="chains" class="chains"></div>
@@ -397,7 +397,7 @@
               <span class="hex-color-control">
                 <input type="color" id="outline-color-picker" value="#3b4252" aria-label="Choose outline color" />
                 <input type="text" id="outline-color" class="hex-color-text" value="#3B4252" maxlength="7" aria-label="Outline color hex code" />
-                <select id="outline-color-nord" class="nord-color-select" aria-label="Choose a Nord outline color"></select>
+                <span id="outline-color-nord"></span>
               </span>
             </div>
             <label class="field inline"><input type="checkbox" id="back-outline" /> Bold outer silhouette</label>
@@ -447,10 +447,13 @@
             <div class="meta" id="meta">&nbsp;</div>
             <div class="actions">
               <label class="field inline bg">Background
-                <select id="background">
-                  <option value="">Transparent</option>
-                  <option value="#ffffff">White</option>
-                </select>
+                <span class="background-color-controls">
+                  <select id="background">
+                    <option value="">Transparent</option>
+                    <option value="#ffffff">White</option>
+                  </select>
+                  <span id="background-nord"></span>
+                </span>
               </label>
               <div class="btngroup">
                 <span class="glabel">SVG</span>
